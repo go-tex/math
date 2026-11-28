@@ -501,6 +501,14 @@ func (e *engine) parseList(toks []token, sty style, stop stopMode) (*box, []toke
 			// citation mark) or a leading prime. TeX attaches it to an empty nucleus
 			// rather than erroring; the script loop below consumes the ^/_/' tokens.
 			nuc, cls, isOp = newBox(clsOrd), clsOrd, false
+		} else if c, ok := collapsedGroup(toks); ok {
+			// tex.web §1186 (math_group): a group whose list is one ord noad with
+			// empty scripts is replaced by that noad's nucleus, so the scripts
+			// that follow {I} take the character rule (shift_up = 0), not the
+			// composite one that applies sup_drop. Done here, for a nucleus
+			// that carries scripts, because that is where the rule is visible.
+			nuc, cls = e.mustGlyphIn(mapAlpha(mathChar(c), sty), sty, clsOrd), clsOrd
+			toks = toks[3:]
 		} else {
 			var rest []token
 			var err error
@@ -551,6 +559,18 @@ func (e *engine) parseList(toks []token, sty style, stop stopMode) (*box, []toke
 		}
 		items = append(items, nuc)
 	}
+}
+
+// collapsedGroup reports the character of a {c} group that is followed by a
+// script or prime, the case tex.web §1186 turns into the bare character.
+func collapsedGroup(toks []token) (rune, bool) {
+	if len(toks) >= 4 && toks[0].kind == tLBrace && toks[1].kind == tChar && toks[2].kind == tRBrace &&
+		charClass(toks[1].r) == clsOrd {
+		if k := toks[3].kind; k == tSup || k == tSub || k == tPrime {
+			return toks[1].r, true
+		}
+	}
+	return 0, false
 }
 
 // parseGroupArg parses one atom or {group} as an argument (for scripts, \frac,

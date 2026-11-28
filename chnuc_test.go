@@ -25,6 +25,30 @@ func TestCharacterNucleusIgnoresItsHeightForTheSuperscript(t *testing.T) {
 	}
 }
 
+// tex.web §1186: a group whose list is one ord noad with empty scripts is replaced
+// by that noad's nucleus, so {I}^c gets the scripts of I^c, while a group of two
+// atoms keeps the composite rule.
+func TestSingleCharacterGroupCollapsesToItsNucleus(t *testing.T) {
+	r := newRenderer(t)
+	h := func(tex string) float64 {
+		t.Helper()
+		_, m, err := r.RenderSVGMetrics(tex, 10)
+		if err != nil {
+			t.Fatalf("%s: %v", tex, err)
+		}
+		return m.Height
+	}
+	if a, b := h(`{I}^c`), h(`I^c`); a != b {
+		t.Errorf(`{I}^c is %.3fpt tall, I^c %.3fpt`, a, b)
+	}
+	// Not collapsed: no script after the group, a non-ord character, two atoms.
+	for _, tex := range []string{`{I}`, `{I}c`, `{+}^a`, `{Ic}^a`, `{I`} {
+		if _, _, err := r.RenderSVGMetrics(tex, 10); err != nil && tex != `{I` {
+			t.Errorf("%s: %v", tex, err)
+		}
+	}
+}
+
 // make_op (tex.web §749) turns an operator nucleus into a sub_box, so §756 gives
 // \int the sup_drop rule that a character does not get: its superscript rides
 // on the operator's height. Marking the glyph a character lost 1.8pt on
