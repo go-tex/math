@@ -214,6 +214,10 @@ type box struct {
 	w    float64
 	h, d float64
 	cls  atomClass
+	// ch marks a box that is one character: a script on it is raised from the
+	// font's own superscript shift alone, as in tex.web §756, where a character
+	// nucleus has shift_up = 0 and only a composite one is measured against sup_drop.
+	ch bool
 }
 
 func (b *box) String() string { return b.svg.String() }
@@ -325,7 +329,9 @@ func (e *engine) glyphBoxLevel(r rune, px, level int, cls atomClass) (*box, bool
 			gid = s[0]
 		}
 	}
-	return e.gidBox(gid, px, cls), true
+	b := e.gidBox(gid, px, cls)
+	b.ch = true
+	return b, true
 }
 
 // gidBox builds a box for an already-resolved glyph index.
@@ -495,7 +501,10 @@ func (e *engine) attachScripts(nuc, sup, sub *box, sty style) *box {
 	out.w, out.h, out.d = nuc.w, nuc.h, nuc.d
 	x := nuc.w
 	if sup != nil {
-		shift := gomath.Max(e.mc(opentype.SuperscriptShiftUp, sty.px), nuc.h-e.mc(opentype.SuperscriptBaselineDropMax, sty.px))
+		shift := e.mc(opentype.SuperscriptShiftUp, sty.px)
+		if !nuc.ch {
+			shift = gomath.Max(shift, nuc.h-e.mc(opentype.SuperscriptBaselineDropMax, sty.px))
+		}
 		place(out, sup, x, -shift)
 		if t := shift + sup.h; t > out.h {
 			out.h = t
