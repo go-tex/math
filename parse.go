@@ -1068,8 +1068,13 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 	// symbols
 	if s, ok := symbols[name]; ok {
 		b := e.mustGlyphIn(s.r, sty, s.cls)
-		if s.cls == clsOp && sty.display {
-			b = e.displayOperator(s.r, sty.px, s.cls, b)
+		if s.cls == clsOp {
+			// tex.web §749: make_op turns the nucleus into a sub_box, so §756
+			// applies sup_drop to it and it is not a character nucleus.
+			b.ch = false
+			if sty.display {
+				b = e.displayOperator(s.r, sty.px, s.cls, b)
+			}
 		}
 		return b, s.cls, opLimits[name], toks, nil
 	}
