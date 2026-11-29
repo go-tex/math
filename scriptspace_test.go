@@ -10,6 +10,8 @@ import (
 // both (§759) cases. \scriptspace is a dimen parameter (§247), 0.5pt in plain TeX
 // and LaTeX. y_k measured 9.149pt here against tectonic's 9.823pt; this half-point
 // is part of that gap (the rest is the font's ssty alternate, left alone).
+//
+// gotex:reference tex.web -- §756-§759 make_scripts add \scriptspace, 0.5pt in plain TeX and LaTeX (go-tex/engine#677)
 func TestScriptSpaceFollowsEveryScript(t *testing.T) {
 	r := newRenderer(t)
 	zero := r.WithScriptSpace(0)

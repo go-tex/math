@@ -29,6 +29,8 @@ import "testing"
 // of the four, 2564 times in all, so every one of them carried the wrong glyph.
 //
 // The bug survived because no test named a codepoint. This one does.
+//
+// gotex:reference unicode-math-table.tex -- codepoints of \epsilon \varepsilon \phi \varphi and the unchanged pairs (go-tex/engine#677)
 func TestGreekVariantsMatchTheirCodepoints(t *testing.T) {
 	for name, want := range map[string]rune{
 		"epsilon": 0x03F5, "varepsilon": 0x03B5,
