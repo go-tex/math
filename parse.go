@@ -764,6 +764,12 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		return e.parseMuKern(name, toks, sty)
 	case "raisebox":
 		return e.parseRaisebox(toks, sty)
+	case "vcenter":
+		b, r, err := e.parseGroupArg(toks, sty)
+		if err != nil {
+			return nil, 0, false, nil, err
+		}
+		return e.vcenter(b, sty.px), clsOrd, false, r, nil
 	case "rule":
 		return e.parseRule(toks, sty)
 	case "phantom", "hphantom", "vphantom":
