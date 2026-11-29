@@ -33,6 +33,25 @@ import (
 type Renderer struct {
 	font *opentype.Font
 	gc   *glyphCache
+	// scriptSpace is \scriptspace in the unit of the sizePx a formula is rendered
+	// at (points when sizePx is the point size). tex.web §247 declares it a dimen
+	// parameter; plain TeX and LaTeX set it to 0.5pt, an ABSOLUTE length that does
+	// not follow the font size.
+	scriptSpace float64
+}
+
+// DefaultScriptSpace is \scriptspace in plain TeX and LaTeX: 0.5pt.
+const DefaultScriptSpace = 0.5
+
+// WithScriptSpace returns a Renderer that adds ss after every subscript and
+// superscript box (tex.web §757-§759, make_scripts), in the unit of sizePx — points
+// when sizePx is the point size, as the engine passes it. \scriptspace=0pt is 0.
+// The copy shares the receiver's glyph cache, so it costs nothing to make per
+// document; the receiver is unchanged.
+func (r *Renderer) WithScriptSpace(ss float64) *Renderer {
+	c := *r
+	c.scriptSpace = ss
+	return &c
 }
 
 // glyphKey identifies one glyph at one pixel size — the only two things a glyph's
@@ -75,7 +94,7 @@ func New(fontBytes []byte) (*Renderer, error) {
 		faces: map[int]*opentype.Face{},
 		paths: map[glyphKey]string{},
 		vext:  map[glyphKey][2]float64{},
-	}}, nil
+	}, scriptSpace: DefaultScriptSpace}, nil
 }
 
 // RenderSVG typesets tex at the given base pixel size (inline/text style) and
@@ -119,7 +138,7 @@ func (r *Renderer) renderM(tex string, sizePx int, display bool) (string, Metric
 	if sizePx <= 0 {
 		sizePx = 40
 	}
-	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc}
+	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, scriptSpace: r.scriptSpace}
 	b, _, err := e.parseList(expandMacros(resolveConditionals(tokenize(tex))), style{px: sizePx, display: display, spacious: true}, stopEnd)
 	if err != nil {
 		return "", Metrics{}, err
@@ -131,7 +150,7 @@ func (r *Renderer) render(tex string, sizePx int, display bool) (string, error) 
 	if sizePx <= 0 {
 		sizePx = 40
 	}
-	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc}
+	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, scriptSpace: r.scriptSpace}
 	b, _, err := e.parseList(expandMacros(resolveConditionals(tokenize(tex))), style{px: sizePx, display: display, spacious: true}, stopEnd)
 	if err != nil {
 		return "", err
@@ -240,6 +259,8 @@ type engine struct {
 	font *opentype.Font
 	upem float64
 	gc   *glyphCache // shared across formulas; see glyphCache
+	// scriptSpace is \scriptspace, added to the width of each script box (§757-§759).
+	scriptSpace float64
 }
 
 func (e *engine) face(px int) *opentype.Face {
@@ -509,7 +530,7 @@ func (e *engine) attachScripts(nuc, sup, sub *box, sty style) *box {
 		if t := shift + sup.h; t > out.h {
 			out.h = t
 		}
-		if r := x + sup.w; r > out.w {
+		if r := x + sup.w + e.scriptSpace; r > out.w {
 			out.w = r
 		}
 	}
@@ -519,7 +540,7 @@ func (e *engine) attachScripts(nuc, sup, sub *box, sty style) *box {
 		if b := shift + sub.d; b > out.d {
 			out.d = b
 		}
-		if r := x + sub.w; r > out.w {
+		if r := x + sub.w + e.scriptSpace; r > out.w {
 			out.w = r
 		}
 	}
