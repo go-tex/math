@@ -73,6 +73,8 @@ func TestMinusMatchesPlus(t *testing.T) {
 //
 // The Punct rows are new for the same reason: with no thin-space subject, a thin
 // space of 1mu was never charged against anything.
+//
+// gotex:reference tex.web -- §764 spacing amounts (3/4/5mu) measured off tectonic; atom classes from fontmath.ltx (go-tex/engine#677)
 func TestClassSpacingAgainstABracedAtom(t *testing.T) {
 	r := newRenderer(t)
 	const px = 10

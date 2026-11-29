@@ -42,6 +42,8 @@ func ruleSpan(t *testing.T, svg string) (x, w float64) {
 // across the whole box it overhung by 2.4pt at 10pt — invisible on a wide
 // fraction and enormous on a narrow one: against tectonic at 600dpi \frac{a}{b}
 // was 59% too wide (70px against 44) where \frac{a+b}{c+d} was 3.9%.
+//
+// gotex:reference tex.web -- :13930 null-delimiter width, \nulldelimiterspace 1.2pt at 10pt; tectonic 600dpi comparison (go-tex/engine#677)
 func TestFractionRuleSpansTheContentNotThePadding(t *testing.T) {
 	r := newRenderer(t)
 	const px = 10

@@ -56,6 +56,8 @@ func TestVariantIsChosenOnItsUnroundedAdvance(t *testing.T) {
 }
 
 // tex.web §762 (make_left_right): the target is max(delta1/500*901, 2*delta1-5pt).
+//
+// gotex:reference tex.web -- §762 make_left_right, \delimiterfactor 901 and \delimitershortfall 5pt (go-tex/engine#677)
 func TestDelimiterTargetIsSection762(t *testing.T) {
 	for _, c := range []struct{ delta1, want float64 }{
 		{6, 10.812}, // the factor wins: 1.802 x 6

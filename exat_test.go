@@ -19,6 +19,8 @@ import (
 // The three sizes a LaTeX class actually selects are 10.00, 10.95 and 12.00; the
 // others are there because a transcription that is right at one point and wrong in
 // its shape would pass on three.
+//
+// gotex:reference tectonic -- \ex@ read from its log by `measure dimens` at 15 sizes (go-tex/engine#677)
 func TestExAtMatchesTheReference(t *testing.T) {
 	for _, c := range []struct{ size, want float64 }{
 		{5, 0.7374}, {6, 0.7837}, {7, 0.8329}, {8, 0.8853}, {9, 0.9409},

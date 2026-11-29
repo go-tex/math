@@ -118,6 +118,8 @@ func TestRowsStackOnStrutsWithNoInterlineGlue(t *testing.T) {
 // tectonic gives \def\arraystretch{1.2}\begin{array}{@{}l@{}}x…: 14.40 for one row
 // and 43.20 for three, and 18.00/54.00 at 1.5; we give 12.00/36.00 at every value.
 // That is a separate feature from this model and wants its own change.
+//
+// gotex:reference tectonic -- per-row strut 12.00/14.40/18.00 and \ht+\dp 36.00/43.20 (go-tex/engine#677)
 func TestTheStretchedEnvironmentTracksItsStrutLinearly(t *testing.T) {
 	r := newRenderer(t)
 	// ⛔ This assertion USED to run through \begin{cases}, whose three rows came to
@@ -246,6 +248,8 @@ func TestCasesOneRowIsFlooredByItsBrace(t *testing.T) {
 // \baselineskip would give 11.0000 there, and §679 gives 11.5000 because the gap
 // falls under \lineskiplimit and is replaced by \lineskip outright — the floor is
 // not a clamp to the limit but a substitution.
+//
+// gotex:reference tectonic -- \ht+\dp of \rule rows read by `measure boxhd`/`measure dimens`; amsmath.sty:1045-1047 (go-tex/engine#677)
 func TestSmallmatrixTakesInterlineGlue(t *testing.T) {
 	r := newRenderer(t)
 	for _, c := range []struct {
@@ -272,6 +276,8 @@ func TestSmallmatrixTakesInterlineGlue(t *testing.T) {
 // agree there — which is exactly what happened to the \array grid (#26, #28) — so
 // the pitch is asserted on three different row heights that all take the same
 // branch.
+//
+// gotex:reference amsmath.sty -- \baselineskip6\ex@ (lines 1045-1047), \ex@ = 1.0000 read from tectonic (go-tex/engine#677)
 func TestSmallmatrixPitchIsSixExAt(t *testing.T) {
 	r := newRenderer(t)
 	const want = 6.0 // 6\ex@ at 10pt, \ex@ = 1.0000 measured
@@ -357,6 +363,8 @@ func TestSmallmatrixResidualIsTheFaceNotTheGrid(t *testing.T) {
 // Tolerance 0.002: TeX converts mu in scaled points and truncates, so 5mu comes out
 // 2.7770 where 5/18 x 10 is 2.7778 — 0.0008 per mu-space, twice over at three
 // columns. The bound is that arithmetic and nothing looser.
+//
+// gotex:reference tectonic -- \wd of smallmatrix cells read by `measure dimens` (go-tex/engine#677)
 func TestSmallmatrixSpacesInMuAtTheOuterSize(t *testing.T) {
 	r := newRenderer(t)
 	const R = `\rule{1pt}{1pt}`
