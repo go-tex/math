@@ -515,6 +515,9 @@ func (e *engine) hlist(items []*box, sty style) *box {
 	return out
 }
 
+// subOneEm is TeX's sub1 in em (cmsy10 fontdimen16 = 1.5pt at 10pt).
+const subOneEm = 0.15
+
 // attachScripts places a superscript and/or subscript on a nucleus.
 func (e *engine) attachScripts(nuc, sup, sub *box, sty style) *box {
 	out := newBox(nuc.cls)
@@ -536,6 +539,13 @@ func (e *engine) attachScripts(nuc, sup, sub *box, sty style) *box {
 	}
 	if sub != nil {
 		shift := gomath.Max(e.mc(opentype.SubscriptShiftDown, sty.px), nuc.d)
+		if sup == nil {
+			// tex.web §757: a lone subscript drops by sub1 (cmsy10 fontdimen16, 0.15em:
+			// tectonic 0.17.0 measures t_{c} at depth 1.49998 at 10pt), or enough to
+			// keep its top within 4/5 x-height of the baseline. SubscriptShiftDown is
+			// sub2, which §759 applies only when a superscript is present too.
+			shift = gomath.Max(gomath.Max(subOneEm*float64(sty.px), sub.h-e.mc(opentype.SubscriptTopMax, sty.px)), nuc.d)
+		}
 		place(out, sub, x, shift)
 		if b := shift + sub.d; b > out.d {
 			out.d = b
