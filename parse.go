@@ -1145,6 +1145,7 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 	}
 	var rows [][]*box
 	var row []*box
+	var skips []float64 // skips[i]: the \\[<dimen>] after row i
 	for {
 		cell, rest, err := e.parseList(toks, csty, stopCell)
 		if err != nil {
@@ -1159,7 +1160,7 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 			if err != nil {
 				return nil, 0, false, nil, err
 			}
-			b := e.finishEnv(info, rows, aligns, vrules, csty.px, sty)
+			b := e.finishEnv(info, rows, skips, aligns, vrules, csty.px, sty)
 			return b, b.cls, false, r, nil
 		}
 		row = append(row, cell)
@@ -1174,6 +1175,17 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 			rows = append(rows, row)
 			row = nil
 			toks = toks[1:]
+			// \\[<dimen>] (amsmath.sty \@xargcr, latex.ltx \@argdef) adds that much
+			// space BELOW the row. Left in the stream it was typeset as the text
+			// "[5pt]" at the start of the next row.
+			skip := 0.0
+			if len(toks) > 0 && toks[0].kind == tChar && toks[0].r == '[' {
+				if s, rest2, ok := readToBracket(toks[1:]); ok {
+					skip = e.dimen(s, csty)
+					toks = rest2
+				}
+			}
+			skips = append(skips, skip)
 		case toks[0].kind == tCtrl && toks[0].text == "end":
 			rows = append(rows, row)
 			// consume \end{env}
@@ -1185,7 +1197,7 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 			// environment but smallmatrix still yields clsInner (gridLayout and
 			// delimited both set it); smallmatrix is an Ord, measured at its edges
 			// rather than assumed — see finishEnv.
-			b := e.finishEnv(info, rows, aligns, vrules, csty.px, sty)
+			b := e.finishEnv(info, rows, skips, aligns, vrules, csty.px, sty)
 			return b, b.cls, false, r, nil
 		}
 	}

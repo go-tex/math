@@ -1275,6 +1275,10 @@ type gridOpts struct {
 	// is the defect this type exists to prevent, and a fallback would let a call
 	// site forget to choose and still render.
 	lead leading
+	// skips[i] is extra space below row i, from \\[<dimen>].
+	skips []float64
+	// skipInDepth: the array model of \\[<dim>] (see gridLayout), not the additive one.
+	skipInDepth bool
 }
 
 // gridLayout lays rows/cols on a grid centred on the math axis, with per-column
@@ -1330,12 +1334,26 @@ func (e *engine) gridLayout(rows [][]*box, o gridOpts, sty style) *box {
 	//
 	// Raising rowGap to fix the first makes the second worse. See go-tex/math#25.
 	sh, sd := o.lead.strut()
+	contentD := append([]float64(nil), rowD...) // before the strut raises them
 	for i := range rows {
 		if rowH[i] < sh {
 			rowH[i] = sh
 		}
 		if rowD[i] < sd {
 			rowD[i] = sd
+		}
+	}
+	// \\[<dim>] in an \array (array.sty \@argarraycr, \@xargarraycr) puts a \vrule of
+	// depth \dp\@arstrutbox + <dim> into the row, so the row's depth becomes the
+	// MAX of its own and that — not its own plus <dim>. The strut's own depth does
+	// not count with it: tectonic gives a row 3.0pt SHORTER for \\[-3pt]. amsmath's aligned and
+	// gathered (\math@cr, a \vadjust) add <dim> to the pitch instead; they leave
+	// skipInDepth false.
+	if o.skipInDepth {
+		for i, s := range o.skips {
+			if i < len(rows) && s != 0 {
+				rowD[i] = gomath.Max(contentD[i], sd+s)
+			}
 		}
 	}
 	// rowSep[i] separates row i from row i+1, and the model decides what that is:
@@ -1345,7 +1363,11 @@ func (e *engine) gridLayout(rows [][]*box, o gridOpts, sty style) *box {
 	// it is given and the strutted model has none to read.
 	rowSep := make([]float64, 0, len(rows))
 	for i := 0; i+1 < len(rows); i++ {
-		rowSep = append(rowSep, o.lead.gap(rowD[i], rowH[i+1]))
+		g := o.lead.gap(rowD[i], rowH[i+1])
+		if i < len(o.skips) && !o.skipInDepth {
+			g += o.skips[i]
+		}
+		rowSep = append(rowSep, g)
 	}
 	totalH := 0.0
 	for i := range rows {
@@ -1469,7 +1491,13 @@ func bl(p float64) float64 { return 1.2 * p }
 func jot(p float64) float64 { return 0.3 * p }
 
 // cellPx is the pixel size cells were typeset at (script size for smallmatrix).
-func (e *engine) finishEnv(info envInfo, rows [][]*box, aligns []colAlign, vrules []int, cellPx int, sty style) *box {
+//
+// skips[i] is the \\[<dimen>] after row i, added to the space below that row.
+func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns []colAlign, vrules []int, cellPx int, sty style) *box {
+	gridLayout := func(rows [][]*box, o gridOpts, sty style) *box {
+		o.skips = skips
+		return e.gridLayout(rows, o, sty)
+	}
 	ncol := 0
 	for _, r := range rows {
 		if len(r) > ncol {
@@ -1479,17 +1507,17 @@ func (e *engine) finishEnv(info envInfo, rows [][]*box, aligns []colAlign, vrule
 	p := float64(cellPx)
 	switch info.kind {
 	case kindArray:
-		return e.gridLayout(rows, gridOpts{aligns: aligns, colGap: p * 0.5,
-			lead: strutLeading{baselineskip: bl(p)}, vrules: vrules}, sty)
+		return gridLayout(rows, gridOpts{aligns: aligns, colGap: p * 0.5,
+			lead: strutLeading{baselineskip: bl(p)}, vrules: vrules, skipInDepth: true}, sty)
 	// aligned and gathered take the same grid PLUS \jot: amsmath's \openup\jotlet
 	// opens every row of a multi-line display by \jot, 3pt at 10pt (amsmath.sty,
 	// \jot is 3pt in plain TeX). Measured against tectonic, both want one row of
 	// 12.00pt — the plain strut — and a pitch of 15.00pt, which is 12 + 3 exactly.
 	case kindAligned:
-		return e.gridLayout(rows, gridOpts{aligns: alignedAligns(ncol), gaps: alignedGaps(ncol, cellPx),
+		return gridLayout(rows, gridOpts{aligns: alignedAligns(ncol), gaps: alignedGaps(ncol, cellPx),
 			colGap: p * 0.5, lead: strutLeading{baselineskip: bl(p), jot: jot(p)}}, sty)
 	case kindGathered:
-		return e.gridLayout(rows, gridOpts{colGap: p * 0.6,
+		return gridLayout(rows, gridOpts{colGap: p * 0.6,
 			lead: strutLeading{baselineskip: bl(p), jot: jot(p)}}, sty)
 	// smallmatrix is the one environment here with NO strut: it sets its own
 	// leading in \ex@ and takes §679 interline glue (amsmath.sty:1045-1047,
@@ -1507,7 +1535,7 @@ func (e *engine) finishEnv(info envInfo, rows [][]*box, aligns []colAlign, vrule
 		// Measured: the gap is 2.7770 and 5/18 x 10 = 2.7778, where 5/18 x 7 would
 		// be 1.9444. See #31.
 		mu := float64(sty.px) / 18
-		grid := e.gridLayout(rows, gridOpts{colGap: 5 * mu,
+		grid := gridLayout(rows, gridOpts{colGap: 5 * mu,
 			lead: glueLeading{baselineskip: 6 * ex, lineskip: 1.5 * ex, lineskiplimit: 1.5 * ex}}, sty)
 		// The environment is an ORD atom on both sides, measured rather than recalled:
 		// \ht+\dp is not the witness here, the WIDTH of a neighbourhood is. With
@@ -1523,8 +1551,8 @@ func (e *engine) finishEnv(info envInfo, rows [][]*box, aligns []colAlign, vrule
 		// empty and zero-wide, so what reaches the page is 3mu on each side.
 		return e.hlist([]*box{e.kern(3 * mu), grid, e.kern(3 * mu)}, sty)
 	default: // matrix family
-		grid := e.gridLayout(rows, gridOpts{colGap: p * 0.6,
-			lead: strutLeading{baselineskip: bl(p), stretch: info.stretch}}, sty)
+		grid := gridLayout(rows, gridOpts{colGap: p * 0.6,
+			lead: strutLeading{baselineskip: bl(p), stretch: info.stretch}, skipInDepth: true}, sty)
 		if info.open == 0 && info.close == 0 {
 			return grid
 		}
