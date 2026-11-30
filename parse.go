@@ -1071,7 +1071,11 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 			return nil, 0, false, nil, err
 		}
 		cls := bigDelimClass(name)
-		b := e.axisCentre(e.stretchVertical(d, f*float64(sty.px), sty.px, cls), sty.px)
+		// The family's size is the NOMINAL one, not "at least": a face's size-f
+		// variant can run a hair under f em (Latin Modern Math's third parenleft is
+		// 2.3992 em), and demanding f em exactly skipped it for the next, larger one.
+		// A 1% slack takes the nominal variant and still never the previous size.
+		b := e.axisCentre(e.stretchVertical(d, 0.99*f*float64(sty.px), sty.px, cls), sty.px)
 		return b, cls, false, rest, nil
 	}
 	// named operators (\log \sin \lim …): upright name, operator class/spacing.
