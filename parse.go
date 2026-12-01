@@ -1549,7 +1549,7 @@ func isBaseDigit(r rune, base int) bool {
 
 // mustGlyph returns a glyph box, or a zero-width empty box if the font lacks the
 // rune.
-func (e *engine) mustGlyph(r rune, px int, cls atomClass) *box {
+func (e *engine) mustGlyph(r rune, px float64, cls atomClass) *box {
 	return e.mustGlyphLevel(r, px, 0, cls)
 }
 
@@ -1559,7 +1559,7 @@ func (e *engine) mustGlyphIn(r rune, sty style, cls atomClass) *box {
 	return e.mustGlyphLevel(r, sty.px, sty.level, cls)
 }
 
-func (e *engine) mustGlyphLevel(r rune, px, level int, cls atomClass) *box {
+func (e *engine) mustGlyphLevel(r rune, px float64, level int, cls atomClass) *box {
 	if b, ok := e.glyphBoxLevel(r, px, level, cls); ok {
 		return b
 	}
