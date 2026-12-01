@@ -101,3 +101,18 @@ func TestSizesDefaultIsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+// A radical's degree is set in scriptscript style straight from the text style
+// (latex.ltx:11187), so scriptScriptSize of the TEXT size is the third font.
+func TestSizesScriptScriptOfTheTextSizeIsTheThirdFont(t *testing.T) {
+	r := newRenderer(t)
+	for _, c := range sizeTriples {
+		e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, sizes: c.sz}
+		if got := e.scriptScriptSize(c.sz.Text); got != c.sz.ScriptScript {
+			t.Errorf("%s: scriptScriptSize(%v) = %v, want %v", c.name, c.sz.Text, got, c.sz.ScriptScript)
+		}
+		if got := e.scriptSize(c.sz.Script); got != c.sz.ScriptScript {
+			t.Errorf("%s: the script of the script size is %v, want %v", c.name, got, c.sz.ScriptScript)
+		}
+	}
+}
