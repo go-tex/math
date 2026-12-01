@@ -3,6 +3,8 @@ package math
 import (
 	gomath "math"
 	"testing"
+
+	"github.com/go-opentype/opentype"
 )
 
 // TeX sets a formula in three fonts, \textfont, \scriptfont and \scriptscriptfont
@@ -114,5 +116,40 @@ func TestSizesScriptScriptOfTheTextSizeIsTheThirdFont(t *testing.T) {
 		if got := e.scriptSize(c.sz.Script); got != c.sz.ScriptScript {
 			t.Errorf("%s: the script of the script size is %v, want %v", c.name, got, c.sz.ScriptScript)
 		}
+	}
+}
+
+// The display-style entry point takes the triple too.
+func TestSizesDisplayEntryPointTakesTheTriple(t *testing.T) {
+	r := newRenderer(t)
+	w := func(tex string, sz Sizes) float64 {
+		_, m, err := r.RenderDisplaySVGMetricsSizes(tex, sz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Width
+	}
+	add := func(sz Sizes) float64 { return w(`x^{n}`, sz) - w(`x`, sz) - DefaultScriptSpace }
+	ref := Sizes{Text: 10, Script: 20, ScriptScript: 40}
+	k := add(ref) / ref.Script
+	for _, c := range sizeTriples {
+		if got := add(c.sz) / c.sz.Script; gomath.Abs(got-k) > 1e-6 {
+			t.Errorf("%s: display x^{n} adds %.6f em of script size %v, want %.6f", c.name, got, c.sz.Script, k)
+		}
+	}
+}
+
+// A fractional text size with no triple derives the script sizes exactly from the
+// font's percentages (a whole size truncates, as it always has).
+func TestSizesFractionalDerivedIsExact(t *testing.T) {
+	r := newRenderer(t)
+	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc}
+	f := e.face(10.95)
+	pct, pctSS := f.MathConstant(opentype.ScriptPercentScaleDown), f.MathConstant(opentype.ScriptScriptPercentScaleDown)
+	if got, want := e.scriptSize(10.95), 10.95*float64(pct)/100; gomath.Abs(got-want) > 1e-12 {
+		t.Errorf("scriptSize(10.95) = %v, want %v", got, want)
+	}
+	if got, want := e.scriptScriptSize(10.95), 10.95*float64(pctSS)/100; gomath.Abs(got-want) > 1e-12 {
+		t.Errorf("scriptScriptSize(10.95) = %v, want %v", got, want)
 	}
 }
