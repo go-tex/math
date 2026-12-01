@@ -58,7 +58,7 @@ func (r *Renderer) WithScriptSpace(ss float64) *Renderer {
 // outline work depends on.
 type glyphKey struct {
 	gid opentype.GlyphIndex
-	px  int
+	px  float64
 }
 
 // glyphCache memoises the per-size Face and the per-(glyph,size) outline results.
@@ -76,7 +76,7 @@ type glyphKey struct {
 // it avoids.
 type glyphCache struct {
 	mu    sync.Mutex
-	faces map[int]*opentype.Face
+	faces map[float64]*opentype.Face
 	paths map[glyphKey]string
 	vext  map[glyphKey][2]float64
 }
@@ -91,7 +91,7 @@ func New(fontBytes []byte) (*Renderer, error) {
 		return nil, fmt.Errorf("texmath: font has no MATH table")
 	}
 	return &Renderer{font: f, gc: &glyphCache{
-		faces: map[int]*opentype.Face{},
+		faces: map[float64]*opentype.Face{},
 		paths: map[glyphKey]string{},
 		vext:  map[glyphKey][2]float64{},
 	}, scriptSpace: DefaultScriptSpace}, nil
@@ -135,11 +135,39 @@ func (r *Renderer) RenderDisplaySVGMetrics(tex string, sizePx int) (string, Metr
 }
 
 func (r *Renderer) renderM(tex string, sizePx int, display bool) (string, Metrics, error) {
-	if sizePx <= 0 {
-		sizePx = 40
+	return r.renderMS(tex, Sizes{Text: float64(sizePx)}, display)
+}
+
+// Sizes is the explicit set of math sizes of one formula, in the unit RenderSVG's
+// sizePx has (points when sizePx is the point size). In TeX these are the sizes of
+// \textfont, \scriptfont and \scriptscriptfont (tex.web §699-§703), which LaTeX sets
+// per class size with \DeclareMathSizes (fontmath.ltx): 10/7/5 at 10pt,
+// 10.95/8/6 at 11pt, 12/8/6 at 12pt.
+//
+// Text may be fractional. A zero Script or ScriptScript is derived from Text with
+// the font's MATH constants ScriptPercentScaleDown and ScriptScriptPercentScaleDown,
+// which is what RenderSVG has always done, so Sizes{Text: n} sets what RenderSVG(n)
+// sets.
+type Sizes struct {
+	Text, Script, ScriptScript float64
+}
+
+// RenderSVGMetricsSizes is RenderSVGMetrics with an explicit size triple.
+func (r *Renderer) RenderSVGMetricsSizes(tex string, s Sizes) (string, Metrics, error) {
+	return r.renderMS(tex, s, false)
+}
+
+// RenderDisplaySVGMetricsSizes is RenderDisplaySVGMetrics with an explicit size triple.
+func (r *Renderer) RenderDisplaySVGMetricsSizes(tex string, s Sizes) (string, Metrics, error) {
+	return r.renderMS(tex, s, true)
+}
+
+func (r *Renderer) renderMS(tex string, sz Sizes, display bool) (string, Metrics, error) {
+	if sz.Text <= 0 {
+		sz.Text = 40
 	}
-	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, scriptSpace: r.scriptSpace}
-	b, _, err := e.parseList(expandMacros(resolveConditionals(tokenize(tex))), style{px: sizePx, display: display, spacious: true}, stopEnd)
+	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, scriptSpace: r.scriptSpace, sizes: sz}
+	b, _, err := e.parseList(expandMacros(resolveConditionals(tokenize(tex))), style{px: sz.Text, display: display, spacious: true}, stopEnd)
 	if err != nil {
 		return "", Metrics{}, err
 	}
@@ -150,8 +178,8 @@ func (r *Renderer) render(tex string, sizePx int, display bool) (string, error) 
 	if sizePx <= 0 {
 		sizePx = 40
 	}
-	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, scriptSpace: r.scriptSpace}
-	b, _, err := e.parseList(expandMacros(resolveConditionals(tokenize(tex))), style{px: sizePx, display: display, spacious: true}, stopEnd)
+	e := &engine{font: r.font, upem: float64(r.font.UnitsPerEm()), gc: r.gc, scriptSpace: r.scriptSpace, sizes: Sizes{Text: float64(sizePx)}}
+	b, _, err := e.parseList(expandMacros(resolveConditionals(tokenize(tex))), style{px: float64(sizePx), display: display, spacious: true}, stopEnd)
 	if err != nil {
 		return "", err
 	}
@@ -162,7 +190,7 @@ func (r *Renderer) render(tex string, sizePx int, display bool) (string, error) 
 
 // style carries the current typesetting context down the layout.
 type style struct {
-	px       int             // pixel size at this level
+	px       float64         // pixel size at this level
 	display  bool            // display style (limits above/below, larger stacks)
 	spacious bool            // apply inter-atom spacing (off inside scripts)
 	alpha    func(rune) rune // active letter alphabet (nil = math italic)
@@ -261,21 +289,23 @@ type engine struct {
 	gc   *glyphCache // shared across formulas; see glyphCache
 	// scriptSpace is \scriptspace, added to the width of each script box (§757-§759).
 	scriptSpace float64
+	// sizes is the size triple of this formula (see Sizes).
+	sizes Sizes
 }
 
-func (e *engine) face(px int) *opentype.Face {
+func (e *engine) face(px float64) *opentype.Face {
 	e.gc.mu.Lock()
 	defer e.gc.mu.Unlock()
 	if f, ok := e.gc.faces[px]; ok {
 		return f
 	}
-	f := e.font.NewFace(px)
+	f := e.font.NewFaceAt(px)
 	e.gc.faces[px] = f
 	return f
 }
 
 // gidPath is GlyphSVGPath memoised per (glyph, size).
-func (e *engine) gidPath(gid opentype.GlyphIndex, px int) string {
+func (e *engine) gidPath(gid opentype.GlyphIndex, px float64) string {
 	k := glyphKey{gid, px}
 	e.gc.mu.Lock()
 	d, ok := e.gc.paths[k]
@@ -296,15 +326,34 @@ func (e *engine) gidPath(gid opentype.GlyphIndex, px int) string {
 // the reference (tectonic) centres fractions and relations on 2.5. The OpenType MATH
 // table stores MathConstants in design units (FWORD / MathValueRecord) and implies
 // no rounding. The percentage constants come back verbatim from either form.
-func (e *engine) mc(which opentype.MathConstant, px int) float64 {
+func (e *engine) mc(which opentype.MathConstant, px float64) float64 {
 	return e.face(px).MathConstantUnits(which)
 }
 
-func (e *engine) axis(px int) float64 { return e.mc(opentype.AxisHeight, px) }
+func (e *engine) axis(px float64) float64 { return e.mc(opentype.AxisHeight, px) }
 
-func (e *engine) scriptSize(px int) int {
-	pct := e.face(px).MathConstant(opentype.ScriptPercentScaleDown)
-	s := px * pct / 100
+func (e *engine) scriptSize(px float64) float64 {
+	// TeX has three sizes, each its own font: the script of the text size is the
+	// script font, the script of a script is the scriptscript font.
+	if e.sizes.Script > 0 && px == e.sizes.Text {
+		return e.sizes.Script
+	}
+	if e.sizes.ScriptScript > 0 && px == e.sizes.Script {
+		return e.sizes.ScriptScript
+	}
+	return e.derivedSize(px, opentype.ScriptPercentScaleDown)
+}
+
+// derivedSize is the size the MATH table's percentage constant gives. A whole size
+// truncates to a whole size, as it always has; a fractional one is exact.
+func (e *engine) derivedSize(px float64, which opentype.MathConstant) float64 {
+	pct := e.face(px).MathConstant(which)
+	var s float64
+	if px == gomath.Trunc(px) {
+		s = float64(int(px) * pct / 100)
+	} else {
+		s = px * float64(pct) / 100
+	}
 	if s < 1 {
 		s = 1
 	}
@@ -315,20 +364,18 @@ func (e *engine) scriptSize(px int) int {
 // a ladder: \scriptscriptfont is its own font, so scriptscript is a fraction of the
 // TEXT size and not the script size scaled again. The MATH table says the same with
 // a second constant, and 0.5 is not 0.7 x 0.7.
-func (e *engine) scriptScriptSize(px int) int {
-	pct := e.face(px).MathConstant(opentype.ScriptScriptPercentScaleDown)
-	s := px * pct / 100
-	if s < 1 {
-		s = 1
+func (e *engine) scriptScriptSize(px float64) float64 {
+	if e.sizes.ScriptScript > 0 && px == e.sizes.Text {
+		return e.sizes.ScriptScript
 	}
-	return s
+	return e.derivedSize(px, opentype.ScriptScriptPercentScaleDown)
 }
 
 // scale returns px-per-font-unit at size px.
-func (e *engine) scale(px int) float64 { return float64(px) / e.upem }
+func (e *engine) scale(px float64) float64 { return float64(px) / e.upem }
 
 // glyphBox lays out a single rune as a box of the given class.
-func (e *engine) glyphBox(r rune, px int, cls atomClass) (*box, bool) {
+func (e *engine) glyphBox(r rune, px float64, cls atomClass) (*box, bool) {
 	return e.glyphBoxLevel(r, px, 0, cls)
 }
 
@@ -340,7 +387,7 @@ func (e *engine) glyphBox(r rune, px int, cls atomClass) (*box, bool) {
 // ScaleDown, so they are wider per em than the text glyph: Latin Modern Math's k is
 // 528 units at text size and 600 at script size, where Computer Modern's cmmi7 is
 // 631. Scaling the text glyph to 70% sets every script letter too narrow.
-func (e *engine) glyphBoxLevel(r rune, px, level int, cls atomClass) (*box, bool) {
+func (e *engine) glyphBoxLevel(r rune, px float64, level int, cls atomClass) (*box, bool) {
 	gid, ok := e.font.GlyphIndex(r)
 	if !ok {
 		return nil, false
@@ -356,7 +403,7 @@ func (e *engine) glyphBoxLevel(r rune, px, level int, cls atomClass) (*box, bool
 }
 
 // gidBox builds a box for an already-resolved glyph index.
-func (e *engine) gidBox(gid opentype.GlyphIndex, px int, cls atomClass) *box {
+func (e *engine) gidBox(gid opentype.GlyphIndex, px float64, cls atomClass) *box {
 	fc := e.face(px)
 	d := e.gidPath(gid, px)
 	h, dp := e.gidVExtent(gid, px)
@@ -373,7 +420,7 @@ func (e *engine) gidBox(gid opentype.GlyphIndex, px int, cls atomClass) *box {
 // baseline, which is what a box's h/d mean. When you need where the ink ACTUALLY
 // is — an accent's is entirely above the baseline, so its d is 0 and says nothing
 // about how high its lowest ink sits — use gidInk.
-func (e *engine) gidVExtent(gid opentype.GlyphIndex, px int) (h, d float64) {
+func (e *engine) gidVExtent(gid opentype.GlyphIndex, px float64) (h, d float64) {
 	top, bot := e.gidInk(gid, px)
 	if top < 0 {
 		top = 0
@@ -399,7 +446,7 @@ var segPoints = [...]int{
 // and positive-up, NEITHER clamped to zero. For a combining accent both are
 // positive: the glyph is drawn well above its own baseline, and the lower value is
 // what has to be lined up with the top of an accented nucleus.
-func (e *engine) gidInk(gid opentype.GlyphIndex, px int) (top, bot float64) {
+func (e *engine) gidInk(gid opentype.GlyphIndex, px float64) (top, bot float64) {
 	k := glyphKey{gid, px}
 	e.gc.mu.Lock()
 	v, ok := e.gc.vext[k]
@@ -440,7 +487,7 @@ func (e *engine) gidInk(gid opentype.GlyphIndex, px int) (top, bot float64) {
 
 // interAtom returns the space (px) inserted between two adjacent atom classes,
 // per TeX's Appendix G table (thin=3mu, med=4mu, thick=5mu; mu = em/18).
-func interAtom(l, r atomClass, px int) float64 {
+func interAtom(l, r atomClass, px float64) float64 {
 	// tex.web §764: thin_mu_skip is 3mu, med_mu_skip 4mu, thick_mu_skip 5mu — the
 	// values plain.tex assigns and IniTeX's defaults. They were 1, 2 and 3 here, an
 	// iota's worth apiece, so every inter-atom space in every formula was short by
@@ -1017,7 +1064,7 @@ func (e *engine) radical(body, index *box, sty style) *box {
 // brace's depth stopped at 16.105 for every content height from 24pt to 200pt, so a
 // \left\lbrace over 200pt of material was set with a brace about a fifth of the
 // height it was meant to embrace (#36). A five-row cases is already past it.
-func (e *engine) stretchVertical(r rune, target float64, px int, cls atomClass) *box {
+func (e *engine) stretchVertical(r rune, target float64, px float64, cls atomClass) *box {
 	gid, _ := e.font.GlyphIndex(r) // 0 (notdef) if absent
 	best := gid
 	variants, asm := e.face(px).MathVariantsUnits(gid, true)
@@ -1059,7 +1106,7 @@ func (e *engine) stretchVertical(r rune, target float64, px int, cls atomClass) 
 // environments regressed. So: the smallest part count that can REACH the target at
 // minimum overlap, then overlap spread uniformly to land as close to it as the
 // joints allow.
-func (e *engine) assembleVertical(asm *opentype.MathAssemblyUnits, target float64, px int, cls atomClass) *box {
+func (e *engine) assembleVertical(asm *opentype.MathAssemblyUnits, target float64, px float64, cls atomClass) *box {
 	if asm == nil || len(asm.Parts) == 0 {
 		return nil
 	}
@@ -1153,7 +1200,7 @@ func (e *engine) assembleVertical(asm *opentype.MathAssemblyUnits, target float6
 
 // axisCentre re-positions a box so its vertical midpoint sits on the math axis
 // (used for stretchy delimiters, which straddle the axis).
-func (e *engine) axisCentre(b *box, px int) *box {
+func (e *engine) axisCentre(b *box, px float64) *box {
 	dy := (b.h-b.d)/2 - e.axis(px)
 	out := newBox(b.cls)
 	out.w = b.w
@@ -1473,7 +1520,7 @@ func alignedAligns(ncol int) []colAlign {
 }
 
 // alignedGaps gives tight gaps inside each rl pair and wider gaps between pairs.
-func alignedGaps(ncol, px int) []float64 {
+func alignedGaps(ncol int, px float64) []float64 {
 	if ncol <= 1 {
 		return nil
 	}
@@ -1503,7 +1550,7 @@ func jot(p float64) float64 { return 0.3 * p }
 // cellPx is the pixel size cells were typeset at (script size for smallmatrix).
 //
 // skips[i] is the \\[<dimen>] after row i, added to the space below that row.
-func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns []colAlign, vrules []int, cellPx int, sty style) *box {
+func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns []colAlign, vrules []int, cellPx float64, sty style) *box {
 	gridLayout := func(rows [][]*box, o gridOpts, sty style) *box {
 		o.skips = skips
 		return e.gridLayout(rows, o, sty)
@@ -1629,7 +1676,7 @@ func ftoa(v float64) string {
 // return a different glyph for no reason. The same test covers a MATH table that
 // omits the constant — MathConstant then reports 0, and no box has a negative
 // height, so the base is kept rather than swapped for the first variant.
-func (e *engine) displayOperator(r rune, px int, cls atomClass, base *box) *box {
+func (e *engine) displayOperator(r rune, px float64, cls atomClass, base *box) *box {
 	target := e.mc(opentype.DisplayOperatorMinHeight, px)
 	if base.h+base.d >= target {
 		return base

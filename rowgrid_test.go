@@ -317,7 +317,7 @@ func TestSmallmatrixResidualIsTheFaceNotTheGrid(t *testing.T) {
 	// the attribution honest: if it ever drifts, the glyph residual below stops
 	// being about the x-height alone.
 	if got := e.scriptSize(10); got != 7 {
-		t.Errorf("script size = %d, tectonic uses 7", got)
+		t.Errorf("script size = %v, tectonic uses 7", got)
 	}
 	// h = T/2 + axe for a \vcenter, so T = 2(h - axe) recovers the row's own extent
 	// from a total whose depth the leading \null clamps at zero — in the reference

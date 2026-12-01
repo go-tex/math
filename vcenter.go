@@ -11,7 +11,7 @@ package math
 //
 // The body here is read as one braced group: this layer parses the formula text
 // itself, so the vbox's content is whatever the group typesets to.
-func (e *engine) vcenter(b *box, px int) *box {
+func (e *engine) vcenter(b *box, px float64) *box {
 	v := b.h + b.d
 	h := e.axis(px) + v/2
 	d := v - h

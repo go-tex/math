@@ -67,10 +67,10 @@ func TestRadicalDegreeIsSetInScriptScriptStyle(t *testing.T) {
 	const px = 20
 	ss, s := e.scriptScriptSize(px), e.scriptSize(px)
 	if ss >= s {
-		t.Fatalf("scriptscript size %d is not smaller than script size %d", ss, s)
+		t.Fatalf("scriptscript size %v is not smaller than script size %v", ss, s)
 	}
-	if want := px * e.face(px).MathConstant(opentype.ScriptScriptPercentScaleDown) / 100; ss != want {
-		t.Errorf("scriptScriptSize = %d, want %d (ScriptScriptPercentScaleDown)", ss, want)
+	if want := float64(px * e.face(px).MathConstant(opentype.ScriptScriptPercentScaleDown) / 100); ss != want {
+		t.Errorf("scriptScriptSize = %v, want %v (ScriptScriptPercentScaleDown)", ss, want)
 	}
 	// End to end: a digit ADDED to the degree widens the box by that digit's width
 	// at the degree's own size. The difference of two degrees is the instrument,
