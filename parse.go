@@ -717,6 +717,15 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		"mathbfit", "mathbold", "mathsfit", "mathsans", "mathsfbfit", "mathboldsans":
 		asty := sty
 		asty.alpha = alphabetFor(name)
+		switch name {
+		case "boldsymbol", "mathbfit", "mathbold":
+			asty.bold = true
+		case "mathrm":
+			// In the bold math version \mathrm is bold roman (bm.dtx: \bm{\mathrm{g}}).
+			if sty.bold {
+				asty.alpha = alphabetFor("mathbf")
+			}
+		}
 		b, r, err := e.parseGroupArg(toks, asty)
 		if err != nil {
 			return nil, 0, false, nil, err
@@ -1097,6 +1106,9 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 	}
 	// symbols
 	if s, ok := symbols[name]; ok {
+		if sty.bold {
+			s.r = boldSymbolRune(s.r)
+		}
 		b := e.mustGlyphIn(s.r, sty, s.cls)
 		if s.cls == clsOp {
 			// tex.web §749: make_op turns the nucleus into a sub_box, so §756
@@ -1780,6 +1792,39 @@ func alphabetFor(name string) func(rune) rune {
 	default:
 		return nil
 	}
+}
+
+// boldSymbolRune is the bold form of a symbol-table rune in the bold math
+// version. bm.dtx makes a \mathchar symbol take the bold family's slot, so the
+// lowercase Greek letters and \partial become bold ITALIC (U+1D736..U+1D755) and
+// the capitals and \nabla bold UPRIGHT (U+1D6A8.., U+1D6C1). Any other rune,
+// an operator or a relation, has no bold form and is returned unchanged.
+func boldSymbolRune(r rune) rune {
+	switch {
+	case r >= 0x3B1 && r <= 0x3C9: // alpha..omega, with final sigma
+		return 0x1D736 + (r - 0x3B1)
+	case r >= 0x391 && r <= 0x3A9: // Alpha..Omega
+		return 0x1D6A8 + (r - 0x391)
+	}
+	switch r {
+	case '∂':
+		return 0x1D74F
+	case '∇':
+		return 0x1D6C1
+	case 'ϵ': // \epsilon, the lunate form
+		return 0x1D750
+	case 'ϑ':
+		return 0x1D751
+	case 'ϰ':
+		return 0x1D752
+	case 'ϕ':
+		return 0x1D753
+	case 'ϱ':
+		return 0x1D754
+	case 'ϖ':
+		return 0x1D755
+	}
+	return r
 }
 
 // blockMapper builds a letter/digit mapper into the given Unicode base points,
