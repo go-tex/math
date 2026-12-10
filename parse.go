@@ -713,10 +713,23 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		left := name == "overleftarrow" || name == "overleftrightarrow"
 		right := name != "overleftarrow"
 		return e.overArrow(b, left, right, sty), clsOrd, false, r, nil
-	case "text", "textrm", "textnormal", "mbox", "hbox", "mathrm", "mathbf", "mathbb", "mathds", "mathbbm", "mathbbmss", "mathbbb", "amsmathbb", "mathcal", "mathscr", "EuScript", "mathfrak", "mathsf", "mathtt", "mathit", "boldsymbol",
+	case "text", "textrm", "textnormal", "mbox", "hbox", "mathrm", "mathbf", "mathbb", "mathds", "mathbbm", "mathbbmss", "mathbbb", "amsmathbb", "mathcal", "mathscr", "EuScript", "mathfrak", "mathsf", "mathtt", "mathit", "boldsymbol", "bm",
 		"mathbfit", "mathbold", "mathsfit", "mathsans", "mathsfbfit", "mathboldsans":
 		asty := sty
 		asty.alpha = alphabetFor(name)
+		switch name {
+		case "boldsymbol", "bm":
+			// Only these switch the bold math version (amsbsy.dtx \mathversion{bold},
+			// bm.dtx); \mathbfit and \mathbold are isomath alphabets.
+			asty.bold = boldVersion
+		case "mathbfit", "mathbold":
+			asty.bold = boldItalicAlphabet
+		case "mathrm":
+			// In the bold math version \mathrm is bold roman (bm.dtx: \bm{\mathrm{g}}).
+			if sty.bold == boldVersion {
+				asty.alpha = alphabetFor("mathbf")
+			}
+		}
 		b, r, err := e.parseGroupArg(toks, asty)
 		if err != nil {
 			return nil, 0, false, nil, err
@@ -1097,6 +1110,10 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 	}
 	// symbols
 	if s, ok := symbols[name]; ok {
+		s.r = symbolRuneFor(s.r, sty.bold, func(r rune) bool {
+			_, ok := e.font.GlyphIndex(r)
+			return ok
+		})
 		b := e.mustGlyphIn(s.r, sty, s.cls)
 		if s.cls == clsOp {
 			// tex.web §749: make_op turns the nucleus into a sub_box, so §756
@@ -1735,7 +1752,7 @@ func alphabetFor(name string) func(rune) rune {
 		return blockMapper(0x1D400, 0x1D41A, 0x1D7CE, nil)
 	case "mathit":
 		return mathItalic
-	case "boldsymbol", "mathbfit", "mathbold":
+	case "boldsymbol", "bm", "mathbfit", "mathbold":
 		// \mathbfit is unicode-math's name for bold italic and isomath's alphabet for
 		// vectors and matrices (isomath.sty:184); \mathbold is the fixmath alias
 		// isomath keeps (:189). \boldsymbol maps to the same Unicode block, so the
@@ -1780,6 +1797,69 @@ func alphabetFor(name string) func(rune) rune {
 	default:
 		return nil
 	}
+}
+
+// boldKind is how the active bold form reaches the symbol table.
+type boldKind uint8
+
+const (
+	boldNone           boldKind = iota
+	boldVersion                 // \boldsymbol, \bm: the bold math version
+	boldItalicAlphabet          // \mathbfit, \mathbold: isomath's bold italic alphabet
+)
+
+// symbolRuneFor is the rune a symbol-table entry is drawn with under the bold
+// kind k. A font without the bold glyph (has reports false) keeps the light
+// rune, rather than dropping the symbol.
+func symbolRuneFor(r rune, k boldKind, has func(rune) bool) rune {
+	if k == boldNone {
+		return r
+	}
+	if br := boldSymbolRune(r, k == boldItalicAlphabet); has(br) {
+		return br
+	}
+	return r
+}
+
+// boldSymbolRune is the bold form of a symbol-table rune. In the bold math
+// version bm.dtx makes a \mathchar symbol take the bold family's slot, so the
+// lowercase Greek letters and \partial become bold ITALIC (U+1D736..U+1D755) and
+// the capitals and \nabla bold UPRIGHT (U+1D6A8.., U+1D6C1). With italic set (the
+// \mathbfit alphabet) the capitals and \nabla are bold italic too (U+1D71C..,
+// U+1D735). Any other rune, an operator or a relation, has no bold form and is
+// returned unchanged.
+func boldSymbolRune(r rune, italic bool) rune {
+	switch {
+	case r >= 0x3B1 && r <= 0x3C9: // alpha..omega, with final sigma
+		return 0x1D736 + (r - 0x3B1)
+	case r >= 0x391 && r <= 0x3A9: // Alpha..Omega
+		if italic {
+			return 0x1D71C + (r - 0x391)
+		}
+		return 0x1D6A8 + (r - 0x391)
+	}
+	switch r {
+	case '∂':
+		return 0x1D74F
+	case '∇':
+		if italic {
+			return 0x1D735
+		}
+		return 0x1D6C1
+	case 'ϵ': // \epsilon, the lunate form
+		return 0x1D750
+	case 'ϑ':
+		return 0x1D751
+	case 'ϰ':
+		return 0x1D752
+	case 'ϕ':
+		return 0x1D753
+	case 'ϱ':
+		return 0x1D754
+	case 'ϖ':
+		return 0x1D755
+	}
+	return r
 }
 
 // blockMapper builds a letter/digit mapper into the given Unicode base points,
