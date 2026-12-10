@@ -194,10 +194,10 @@ type style struct {
 	display  bool            // display style (limits above/below, larger stacks)
 	spacious bool            // apply inter-atom spacing (off inside scripts)
 	alpha    func(rune) rune // active letter alphabet (nil = math italic)
-	// bold is the bold math version (\boldsymbol, \mathbfit, \mathbold): the
-	// symbol table's Greek, \partial and \nabla follow it, as bm.dtx makes them
-	// follow \bm, instead of staying in the light font.
-	bold bool
+	// bold says how the symbol table's Greek, \partial and \nabla follow the
+	// alphabet: boldVersion is the bold math version (\boldsymbol, \bm; amsbsy.dtx,
+	// bm.dtx), boldItalicAlphabet the isomath alphabets \mathbfit and \mathbold.
+	bold boldKind
 	// level counts the SCRIPT nesting: 0 for display or text style, 1 for script, 2
 	// and beyond for scriptscript. px shrinks with it but cannot replace it, because
 	// nothing here records the base size to compare against — which is why \mathchoice
