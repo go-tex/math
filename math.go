@@ -207,6 +207,11 @@ type style struct {
 	// cramped variants choosing as their uncramped partner does, so a count of script
 	// levels plus the display flag is the whole of what it needs.
 	level int
+	// small is set from a \scriptstyle to the next \textstyle or \displaystyle:
+	// what \binrel@, which measures in text style, sees as script style.
+	small bool
+	// text is set inside \text and its like, where dots are those of text mode.
+	text bool
 }
 
 // script returns the style for scripts of the current level.
@@ -280,6 +285,10 @@ type box struct {
 	ch bool
 	// space is set on an explicit space: no atom (see texClasses).
 	space spaceKind
+	// binrel is, for a list, the class binrelClass finds in it.
+	binrel atomClass
+	// small is set on an item parsed under the style switch of style.small.
+	small bool
 }
 
 func (b *box) String() string { return b.svg.String() }
@@ -500,6 +509,12 @@ func (e *engine) gidInk(gid opentype.GlyphIndex, px float64) (top, bot float64) 
 	return top, bot
 }
 
+// The medium and thick math spaces, in mu.
+const (
+	medMu   = 4
+	thickMu = 5
+)
+
 // interAtom returns the space (px) inserted between two adjacent atom classes,
 // per TeX's Appendix G table (thin=3mu, med=4mu, thick=5mu; mu = em/18).
 func interAtom(l, r atomClass, px float64) float64 {
@@ -520,8 +535,8 @@ func interAtom(l, r atomClass, px float64) float64 {
 	// Bin and Rel are charged on both sides, Punct on one (Ord-Punct is 0).
 	const (
 		thin  = 3
-		med   = 4
-		thick = 5
+		med   = medMu
+		thick = thickMu
 	)
 	table := [8][8]int{
 		clsOrd:   {clsOp: thin, clsBin: med, clsRel: thick, clsInner: thin},
@@ -544,6 +559,7 @@ func (e *engine) hlist(items []*box, sty style) *box {
 	if len(items) == 0 {
 		return out
 	}
+	out.binrel = binrelClass(items, sty.small) // before texClasses rewrites the classes
 	texClasses(items)
 	x := 0.0
 	var left *box // the last atom set
@@ -607,6 +623,71 @@ func texClasses(items []*box) {
 	if r == clsBin {
 		items[last].cls = clsOrd
 	}
+}
+
+// binrelClass is the class amsbsy's \binrel@ gives what is built over a list.
+// It measures {}#1{} against #1 with \thinmuskip 0, \medmuskip -1mu and
+// \thickmuskip 1mu: wider is a relation, narrower a binary operator, the same an
+// ordinary atom. So does this, over both lists whole: the {} can change which
+// binary operators stay ones anywhere along a run of them. endSmall says the
+// list ends under its own \scriptstyle, which the closing {} is then in. The
+// items are read, not rewritten.
+func binrelClass(items []*box, endSmall bool) atomClass {
+	score := binrelGlue(items, true, endSmall) - binrelGlue(items, false, endSmall)
+	switch {
+	case score > 0:
+		return clsRel
+	case score < 0:
+		return clsBin
+	}
+	return clsOrd
+}
+
+// binrelGlue is the inter-atom glue of the list, in the muskips \binrel@
+// measures with: -1 for each medium space and +1 for each thick one, those in
+// script style having none. wrap puts the list between two {}.
+func binrelGlue(items []*box, wrap, endSmall bool) int {
+	// p is the last atom read, whose class the next one may still change, and pp
+	// the one before it. A list opens as after an opening (§727).
+	pp, p, small := clsOpen, clsOpen, false
+	if wrap {
+		p = clsOrd
+	}
+	glue := 0
+	add := func(l, r atomClass, small bool) {
+		if small {
+			return
+		}
+		switch interAtom(l, r, 18) {
+		case medMu:
+			glue--
+		case thickMu:
+			glue++
+		}
+	}
+	read := func(c atomClass, cSmall bool) {
+		if c == clsBin && (p == clsBin || p == clsOp || p == clsRel || p == clsOpen || p == clsPunct) {
+			c = clsOrd
+		}
+		if p == clsBin && (c == clsRel || c == clsClose || c == clsPunct) {
+			p = clsOrd
+		}
+		add(pp, p, small)
+		pp, p, small = p, c, cSmall
+	}
+	for _, b := range items {
+		if b.space == spaceNone {
+			read(b.cls, b.small)
+		}
+	}
+	if wrap {
+		read(clsOrd, endSmall)
+	}
+	if p == clsBin {
+		p = clsOrd
+	}
+	add(pp, p, small)
+	return glue
 }
 
 // atomGap is the inter-atom space to set before it, where left is the last atom
@@ -1612,7 +1693,13 @@ func jot(p float64) float64 { return 0.3 * p }
 func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns []colAlign, vrules []int, cellPx float64, sty style) *box {
 	gridLayout := func(rows [][]*box, o gridOpts, sty style) *box {
 		o.skips = skips
-		return e.gridLayout(rows, o, sty)
+		grid := e.gridLayout(rows, o, sty)
+		// aligned and gathered are a \vcenter in amsmath (\ams@start@box): an Ord
+		// atom, like smallmatrix below.
+		if info.kind == kindAligned || info.kind == kindGathered {
+			grid.cls = clsOrd
+		}
+		return grid
 	}
 	ncol := 0
 	for _, r := range rows {

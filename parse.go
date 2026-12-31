@@ -376,12 +376,15 @@ func (e *engine) parseList(toks []token, sty style, stop stopMode, items ...*box
 			switch toks[0].text {
 			case "displaystyle":
 				sty.display, sty.spacious, toks = true, true, toks[1:]
+				sty.small = false
 				continue
 			case "textstyle":
 				sty.display, toks = false, toks[1:]
+				sty.small = false
 				continue
 			case "scriptstyle":
 				sty.px, sty.display, sty.spacious, toks = e.scriptSize(sty.px), false, false, toks[1:]
+				sty.small = true
 				// \scriptstyle IS script style: its glyphs are the ssty alternates.
 				if sty.level < 1 {
 					sty.level = 1
@@ -557,6 +560,7 @@ func (e *engine) parseList(toks []token, sty style, stop stopMode, items ...*box
 				nuc = e.attachScripts(nuc, sup, sub, sty)
 			}
 		}
+		nuc.small = sty.small
 		items = append(items, nuc)
 	}
 }
@@ -718,6 +722,8 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		asty := sty
 		asty.alpha = alphabetFor(name)
 		switch name {
+		case "text", "textrm", "textnormal", "mbox", "hbox":
+			asty.text = true
 		case "boldsymbol", "bm":
 			// Only these switch the bold math version (amsbsy.dtx \mathversion{bold},
 			// bm.dtx); \mathbfit and \mathbold are isomath alphabets.
@@ -947,11 +953,21 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		if err != nil {
 			return nil, 0, false, nil, err
 		}
-		base, r2, err := e.parseGroupArg(r1, sty)
+		bsty := sty
+		bsty.small = false // \binrel@ boxes the base on its own, in text style
+		base, bcls, _, r2, err := e.parseAtom(r1, bsty)
 		if err != nil {
 			return nil, 0, false, nil, err
 		}
+		// \overset and \underset take the class of their base, as \binrel@
+		// finds it: amsmath's argument is the base without its braces.
+		if r1[0].kind == tLBrace {
+			bcls = base.binrel
+		}
 		cls := clsOrd
+		if bcls == clsBin || bcls == clsRel {
+			cls = bcls
+		}
 		if name == "stackrel" {
 			cls = clsRel
 		}
@@ -1027,9 +1043,9 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		if err != nil {
 			return nil, 0, false, nil, err
 		}
-		// The class is the CONTENT's: scaling changes a box's size, not what kind of atom
-		// it is, so the spacing around it must not change either.
-		return e.scaleBox(b, h, v), b.cls, false, r3, nil
+		// An Ord, whatever is inside: both are a box to TeX (\Gscale@box sets the
+		// content in an \hbox), and a box in a formula is an ordinary atom.
+		return e.scaleBox(b, h, v), clsOrd, false, r3, nil
 	case "substack":
 		// \substack{a \\ b \\ c}: script-size lines stacked and centred, used as a
 		// multi-line sub/superscript under a big operator.
@@ -1110,6 +1126,9 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 	}
 	// symbols
 	if s, ok := symbols[name]; ok {
+		if sty.text && sty.alpha != nil && s.cls == clsInner {
+			s.cls = clsOrd // the dots of text mode, not a \mathinner
+		}
 		s.r = symbolRuneFor(s.r, sty.bold, func(r rune) bool {
 			_, ok := e.font.GlyphIndex(r)
 			return ok
@@ -1178,6 +1197,12 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 	if info.kind == kindSmall {
 		csty.px = e.scriptSize(csty.px)
 	}
+	// aligned and gathered open a formula of their own in each cell
+	// (amsmath.sty \start@aligned, $\m@th\displaystyle{##}$), so inside a script
+	// their cells are still set at the text size, spaced.
+	if (info.kind == kindAligned || info.kind == kindGathered) && sty.level > 0 {
+		csty.px, csty.spacious, csty.level = e.sizes.Text, true, 0
+	}
 	var rows [][]*box
 	var row []*box
 	var skips []float64 // skips[i]: the \\[<dimen>] after row i
@@ -1228,10 +1253,9 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 			if err != nil {
 				return nil, 0, false, nil, err
 			}
-			// The class is the BOX's, not a second decision made here. Every
-			// environment but smallmatrix still yields clsInner (gridLayout and
-			// delimited both set it); smallmatrix is an Ord, measured at its edges
-			// rather than assumed — see finishEnv.
+			// The class is the BOX's, not a second decision made here: aligned,
+			// split, gathered and smallmatrix are Ord, the other environments
+			// Inner — see finishEnv.
 			b := e.finishEnv(info, rows, skips, aligns, vrules, csty.px, sty)
 			return b, b.cls, false, r, nil
 		}
@@ -2118,8 +2142,10 @@ var symbols = map[string]sym{
 	"clubsuit": {'♣', clsOrd}, "diamondsuit": {'♢', clsOrd}, "heartsuit": {'♡', clsOrd}, "spadesuit": {'♠', clsOrd},
 	"flat": {'♭', clsOrd}, "natural": {'♮', clsOrd}, "sharp": {'♯', clsOrd},
 	"dagger": {'†', clsOrd}, "ddagger": {'‡', clsOrd}, "S": {'§', clsOrd}, "P": {'¶', clsOrd},
-	"cdots": {'⋯', clsOrd}, "ldots": {'…', clsOrd}, "vdots": {'⋮', clsOrd}, "ddots": {'⋱', clsOrd},
-	"dots": {'…', clsOrd}, "sqrt": {'√', clsOrd},
+	// \cdots, \ldots, \ddots and \dots are \mathinner (amsmath.sty \@cdots,
+	// \@ldots; fontmath.ltx); \vdots is a box, an ordinary atom.
+	"cdots": {'⋯', clsInner}, "ldots": {'…', clsInner}, "vdots": {'⋮', clsOrd}, "ddots": {'⋱', clsInner},
+	"dots": {'…', clsInner}, "sqrt": {'√', clsOrd},
 	// delimiters (also used by \left \right)
 	"langle": {'⟨', clsOpen}, "rangle": {'⟩', clsClose}, "lceil": {'⌈', clsOpen}, "rceil": {'⌉', clsClose},
 	"lfloor": {'⌊', clsOpen}, "rfloor": {'⌋', clsClose}, "vert": {'|', clsOrd}, "Vert": {'‖', clsOrd},
@@ -2186,7 +2212,7 @@ var symbols = map[string]sym{
 	"varTheta": {'Θ', clsOrd},
 	// \mathellipsis is not a glyph at all: fontmath.ltx:512 defines it as
 	// \mathinner{\ldotp\ldotp\ldotp}, so it sets exactly as \ldots.
-	"mathellipsis": {'…', clsOrd},
+	"mathellipsis": {'…', clsInner},
 	// dotless letters and angle ordinaries (amssymb) seen in the corpus
 	"imath": {'ı', clsOrd}, "jmath": {'ȷ', clsOrd},
 	"measuredangle": {'∡', clsOrd}, "sphericalangle": {'∢', clsOrd},
