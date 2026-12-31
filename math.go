@@ -554,7 +554,9 @@ func (e *engine) hlist(items []*box, sty style) *box {
 		if it.space == spaceNone {
 			left = it
 		}
-		place(out, it, x, 0)
+		if it != emptyOrd { // the {} of a cell draws nothing
+			place(out, it, x, 0)
+		}
 		x += it.w
 		if it.h > out.h {
 			out.h = it.h
@@ -587,7 +589,7 @@ func texClasses(items []*box) {
 		left := r
 		// §729: a relation, closing or punctuation has no use for a Bin before it.
 		if left == clsBin && (b.cls == clsRel || b.cls == clsClose || b.cls == clsPunct) {
-			items[last].cls, left = clsOrd, clsOrd
+			items[last].cls = clsOrd
 		}
 		r, last = b.cls, i
 		if b.cls != clsBin {
@@ -1578,18 +1580,16 @@ func alignedAligns(ncol int) []colAlign {
 	return a
 }
 
-// alignedGaps gives tight gaps inside each rl pair and wider gaps between pairs.
+// alignedGaps gives the gaps between the rl pairs. The two halves of a pair
+// touch (amsmath: \tabskip\z@): what parts them is the inter-atom space after
+// the {} opening the right half.
 func alignedGaps(ncol int, px float64) []float64 {
 	if ncol <= 1 {
 		return nil
 	}
 	g := make([]float64, ncol-1)
-	for j := range g {
-		if j%2 == 0 { // between the right and left halves of a pair
-			g[j] = float64(px) * 0.17
-		} else { // between two pairs
-			g[j] = float64(px) * 0.9
-		}
+	for j := 1; j < len(g); j += 2 {
+		g[j] = float64(px) * 0.9
 	}
 	return g
 }

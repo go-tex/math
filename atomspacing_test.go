@@ -158,3 +158,46 @@ func TestClassesOfEveryOrderedPair(t *testing.T) {
 		t.Errorf("a list of one space has atoms: %v", got)
 	}
 }
+
+// amsmath sets every second column of aligned and split as {{}##}. The values
+// are pdflatex's, less the interword lengths (\quad and the like) in the parts;
+// those with \, include its 3mu.
+func TestTheEmptyAtomOpeningASecondColumn(t *testing.T) {
+	r := newRenderer(t)
+	for _, env := range []string{"aligned", "split"} {
+		for _, c := range []struct {
+			body  string
+			parts []string
+			mu    float64
+		}{
+			{`a&=b\\&\quad+c`, []string{`a`, `\quad`, `+`, `c`}, 8},
+			{`a&=b\\&\qquad-c`, []string{`a`, `\qquad`, `-`, `c`}, 8},
+			{`a&=b\\&\mskip18mu+c`, []string{`a`, `\mskip18mu`, `+`, `c`}, 8},
+			{`a&=b\\&\quad=c`, []string{`a`, `\quad`, `=`, `c`}, 10},
+			{`a&=b\\&\quad{}+c`, []string{`a`, `\quad`, `+`, `c`}, 8},
+			{`a&\,+c`, []string{`a`, `+`, `c`}, 11},
+			{`&\,=c`, []string{`=`, `c`}, 13},
+			{`a&=b`, []string{`a`, `=`, `b`}, 10},
+			{`a&+b`, []string{`a`, `+`, `b`}, 8},
+			{`&+c`, []string{`+`, `c`}, 8},
+			{`+c`, []string{`+`, `c`}, 0},
+			{`a&b`, []string{`a`, `b`}, 0},
+		} {
+			tex := `\begin{` + env + `}` + c.body + `\end{` + env + `}`
+			if got := interAtomMu(t, r, tex, c.parts...); gomath.Abs(got-c.mu) > 1e-9 {
+				t.Errorf("%s: %g mu, want %g", tex, got, c.mu)
+			}
+		}
+	}
+	// No other environment has the {}: a + opening a cell stays unary.
+	for _, c := range []struct{ tex, bare string }{
+		{`\begin{gathered}+c\end{gathered}`, `c`},
+		{`\begin{matrix}a&+c\end{matrix}`, `\begin{matrix}a&c\end{matrix}`},
+		{`\begin{cases}a&+c\end{cases}`, `\begin{cases}a&c\end{cases}`},
+		{`\begin{array}{cc}a&+c\end{array}`, `\begin{array}{cc}a&c\end{array}`},
+	} {
+		if got := interAtomMu(t, r, c.tex, c.bare, `+`); gomath.Abs(got) > 1e-9 {
+			t.Errorf("%s: %g mu, want 0", c.tex, got)
+		}
+	}
+}
