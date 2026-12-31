@@ -20,7 +20,9 @@ Typesets, using real OpenType MATH metrics (axis height, script shifts,
 fraction rule thickness, script scale-down, …):
 
 - **variables** as Unicode math-italic; **atom-class spacing** (TeX Appendix G:
-  thin/medium/thick around operators, relations, punctuation);
+  thin/medium/thick around operators, relations, punctuation). As in TeX, a
+  binary operator missing an operand is set as an ordinary symbol (`-a`, `a+)`,
+  `b=a+`), and a space such as `\,` or `\quad` is not an atom;
 - **superscripts** (`^`), **subscripts** (`_`), and **primes** (`'`), with
   big-operator **limits** set above/below in display style;
 - **fractions** (`\frac`, `\dfrac`, `\tfrac`) with the rule on the math axis;

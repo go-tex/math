@@ -1493,8 +1493,8 @@ func isZeroThickness(s string) bool {
 	return err == nil && v == 0
 }
 
-// kern returns a zero-glyph box of the given width.
-func (e *engine) kern(w float64) *box { b := newBox(clsOrd); b.w = w; return b }
+// kern returns a zero-glyph box of the given width: a space, not an atom.
+func (e *engine) kern(w float64) *box { b := newBox(clsOrd); b.w, b.space = w, spaceRigid; return b }
 
 // primeBox builds n stacked prime glyphs (′ ″ ‴ …).
 func (e *engine) primeBox(n int, sty style) *box {
