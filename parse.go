@@ -311,9 +311,9 @@ func atStop(toks []token, stop stopMode) bool {
 }
 
 // parseList lays out a run of atoms (each with optional scripts/limits/primes)
-// into an hlist, stopping (without consuming) at the terminator for stop.
-func (e *engine) parseList(toks []token, sty style, stop stopMode) (*box, []token, error) {
-	var items []*box
+// into an hlist, stopping (without consuming) at the terminator for stop. The
+// atoms given in items open the list, before the ones read from toks.
+func (e *engine) parseList(toks []token, sty style, stop stopMode, items ...*box) (*box, []token, error) {
 	// A maths-mode DELIMITER met inside a maths source — a bare $, or \( \) \[ \] —
 	// is not an atom. It is there because the engine lifted TEXT-mode content into a
 	// string this layer reads as maths: \scalebox{0.5}{$a+b$} and
@@ -1128,6 +1128,24 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 	return nil, 0, false, nil, fmt.Errorf(`texmath: unknown command \%s`, name)
 }
 
+// emptyOrd is the {} atom: an ordinary atom with nothing in it. It is shared, and
+// only read: texClasses rewrites binary operators, never an ordinary atom.
+var emptyOrd = &box{cls: clsOrd}
+
+// cellOpening is what an environment puts before the material of the cell in
+// column col (from 0). amsmath sets every second column of aligned and split as
+// {{}##} (\start@aligned, \insplit@), so that a relation or a binary operator
+// opening the cell is spaced as after an ordinary atom. No other environment
+// here does.
+func cellOpening(kind envKind, col int) []*box {
+	if kind != kindAligned || col%2 == 0 {
+		return nil
+	}
+	items := make([]*box, 1, 4)
+	items[0] = emptyOrd
+	return items
+}
+
 // parseEnv handles \begin{env}…\end{env} matrix-like environments.
 func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []token, error) {
 	if len(toks) < 3 || toks[0].kind != tLBrace {
@@ -1164,7 +1182,7 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 	var row []*box
 	var skips []float64 // skips[i]: the \\[<dimen>] after row i
 	for {
-		cell, rest, err := e.parseList(toks, csty, stopCell)
+		cell, rest, err := e.parseList(toks, csty, stopCell, cellOpening(info.kind, len(row))...)
 		if err != nil {
 			return nil, 0, false, nil, err
 		}
@@ -1493,8 +1511,8 @@ func isZeroThickness(s string) bool {
 	return err == nil && v == 0
 }
 
-// kern returns a zero-glyph box of the given width.
-func (e *engine) kern(w float64) *box { b := newBox(clsOrd); b.w = w; return b }
+// kern returns a zero-glyph box of the given width: a space, not an atom.
+func (e *engine) kern(w float64) *box { b := newBox(clsOrd); b.w, b.space = w, spaceRigid; return b }
 
 // primeBox builds n stacked prime glyphs (′ ″ ‴ …).
 func (e *engine) primeBox(n int, sty style) *box {

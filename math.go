@@ -257,6 +257,15 @@ const (
 	clsInner
 )
 
+// spaceKind tells an explicit space, which TeX's list holds as glue or a kern,
+// from an atom.
+type spaceKind uint8
+
+const (
+	spaceNone  spaceKind = iota // an atom
+	spaceRigid                  // \, \: \; \! \quad ~, \mkern, \mskip
+)
+
 // box is a laid-out fragment in SVG coordinates (Y down), baseline at y=0, left
 // edge at x=0. h is the extent above the baseline, d the depth below, w the
 // advance width — all in pixels. cls is the atom class for spacing.
@@ -269,6 +278,8 @@ type box struct {
 	// font's own superscript shift alone, as in tex.web §756, where a character
 	// nucleus has shift_up = 0 and only a composite one is measured against sup_drop.
 	ch bool
+	// space is set on an explicit space: no atom (see texClasses).
+	space spaceKind
 }
 
 func (b *box) String() string { return b.svg.String() }
@@ -533,24 +544,19 @@ func (e *engine) hlist(items []*box, sty style) *box {
 	if len(items) == 0 {
 		return out
 	}
-	for i, b := range items {
-		if b.cls != clsBin {
-			continue
-		}
-		prev := clsOpen
-		if i > 0 {
-			prev = items[i-1].cls
-		}
-		if i == 0 || prev == clsBin || prev == clsOp || prev == clsRel || prev == clsOpen || prev == clsPunct {
-			b.cls = clsOrd
-		}
-	}
+	texClasses(items)
 	x := 0.0
+	var left *box // the last atom set
 	for i, it := range items {
 		if i > 0 && sty.spacious {
-			x += interAtom(items[i-1].cls, it.cls, sty.px)
+			x += atomGap(left, it, sty.px)
 		}
-		place(out, it, x, 0)
+		if it.space == spaceNone {
+			left = it
+		}
+		if it != emptyOrd { // the {} of a cell draws nothing
+			place(out, it, x, 0)
+		}
 		x += it.w
 		if it.h > out.h {
 			out.h = it.h
@@ -564,6 +570,57 @@ func (e *engine) hlist(items []*box, sty style) *box {
 		out.cls = items[0].cls
 	}
 	return out
+}
+
+// texClasses turns the classes as parsed into the ones TeX's first pass over the
+// list leaves (tex.web §727–§729): a binary operator with no left operand, or no
+// right one, is an ordinary atom. An explicit space is glue or a kern, not an
+// atom, and does not change what is on the left of the next atom (§730–§732,
+// §761). The classes are rewritten in place, so whatever sets the list, whole or
+// in pieces, reads the same ones.
+func texClasses(items []*box) {
+	// r is the class of the last atom, items[last]; a list opens as after an
+	// opening (§727: r_type starts as op_noad).
+	r, last := clsOpen, 0
+	for i, b := range items {
+		if b.space != spaceNone {
+			continue
+		}
+		left := r
+		// §729: a relation, closing or punctuation has no use for a Bin before it.
+		if left == clsBin && (b.cls == clsRel || b.cls == clsClose || b.cls == clsPunct) {
+			items[last].cls = clsOrd
+		}
+		r, last = b.cls, i
+		if b.cls != clsBin {
+			continue
+		}
+		prev := clsOpen
+		if i > 0 {
+			prev = left
+		}
+		if i == 0 || prev == clsBin || prev == clsOp || prev == clsRel || prev == clsOpen || prev == clsPunct {
+			b.cls, r = clsOrd, clsOrd
+		}
+	}
+	// §726: nor has the end of the list.
+	if r == clsBin {
+		items[last].cls = clsOrd
+	}
+}
+
+// atomGap is the inter-atom space to set before it, where left is the last atom
+// before it, or nil. TeX's table is read between atoms only (§761, §766), so
+// the spaces between two of them add to it and a space takes none.
+func atomGap(left, it *box, px float64) float64 {
+	cls := clsOrd // never read without an atom: see the guard
+	if left != nil {
+		cls = left.cls
+	}
+	if left == nil || it.space != spaceNone {
+		return 0
+	}
+	return interAtom(cls, it.cls, px)
 }
 
 // subOneEm is TeX's sub1 in em (cmsy10 fontdimen16 = 1.5pt at 10pt).
@@ -1523,18 +1580,16 @@ func alignedAligns(ncol int) []colAlign {
 	return a
 }
 
-// alignedGaps gives tight gaps inside each rl pair and wider gaps between pairs.
+// alignedGaps gives the gaps between the rl pairs. The two halves of a pair
+// touch (amsmath: \tabskip\z@): what parts them is the inter-atom space after
+// the {} opening the right half.
 func alignedGaps(ncol int, px float64) []float64 {
 	if ncol <= 1 {
 		return nil
 	}
 	g := make([]float64, ncol-1)
-	for j := range g {
-		if j%2 == 0 { // between the right and left halves of a pair
-			g[j] = float64(px) * 0.17
-		} else { // between two pairs
-			g[j] = float64(px) * 0.9
-		}
+	for j := 1; j < len(g); j += 2 {
+		g[j] = float64(px) * 0.9
 	}
 	return g
 }
