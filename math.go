@@ -1659,7 +1659,13 @@ func jot(p float64) float64 { return 0.3 * p }
 func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns []colAlign, vrules []int, cellPx float64, sty style) *box {
 	gridLayout := func(rows [][]*box, o gridOpts, sty style) *box {
 		o.skips = skips
-		return e.gridLayout(rows, o, sty)
+		grid := e.gridLayout(rows, o, sty)
+		// aligned and gathered are a \vcenter in amsmath (\ams@start@box): an Ord
+		// atom, like smallmatrix below.
+		if info.kind == kindAligned || info.kind == kindGathered {
+			grid.cls = clsOrd
+		}
+		return grid
 	}
 	ncol := 0
 	for _, r := range rows {
@@ -1676,18 +1682,12 @@ func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns 
 	// opens every row of a multi-line display by \jot, 3pt at 10pt (amsmath.sty,
 	// \jot is 3pt in plain TeX). Measured against tectonic, both want one row of
 	// 12.00pt — the plain strut — and a pitch of 15.00pt, which is 12 + 3 exactly.
-	// Both are a \vcenter in amsmath (\ams@start@box): an Ord atom, like
-	// smallmatrix below.
 	case kindAligned:
-		grid := gridLayout(rows, gridOpts{aligns: alignedAligns(ncol), gaps: alignedGaps(ncol, cellPx),
+		return gridLayout(rows, gridOpts{aligns: alignedAligns(ncol), gaps: alignedGaps(ncol, cellPx),
 			colGap: p * 0.5, lead: strutLeading{baselineskip: bl(p), jot: jot(p)}}, sty)
-		grid.cls = clsOrd
-		return grid
 	case kindGathered:
-		grid := gridLayout(rows, gridOpts{colGap: p * 0.6,
+		return gridLayout(rows, gridOpts{colGap: p * 0.6,
 			lead: strutLeading{baselineskip: bl(p), jot: jot(p)}}, sty)
-		grid.cls = clsOrd
-		return grid
 	// smallmatrix is the one environment here with NO strut: it sets its own
 	// leading in \ex@ and takes §679 interline glue (amsmath.sty:1045-1047,
 	// \baselineskip6\ex@ \lineskip1.5\ex@ \lineskiplimit\lineskip).
