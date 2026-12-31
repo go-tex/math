@@ -280,6 +280,8 @@ type box struct {
 	ch bool
 	// space is set on an explicit space: no atom (see texClasses).
 	space spaceKind
+	// binrel is, for a list, the class binrelClass finds in it.
+	binrel atomClass
 }
 
 func (b *box) String() string { return b.svg.String() }
@@ -544,6 +546,7 @@ func (e *engine) hlist(items []*box, sty style) *box {
 	if len(items) == 0 {
 		return out
 	}
+	out.binrel = binrelClass(items) // before texClasses rewrites the classes
 	texClasses(items)
 	x := 0.0
 	var left *box // the last atom set
@@ -607,6 +610,50 @@ func texClasses(items []*box) {
 	if r == clsBin {
 		items[last].cls = clsOrd
 	}
+}
+
+// binrelClass is the class amsbsy's \binrel@ gives what is built over a list.
+// It measures {}#1{} against #1 with \thinmuskip 0, \medmuskip -1mu and
+// \thickmuskip 1mu: wider is a relation, narrower a binary operator, the same an
+// ordinary atom. What the two {} change is at the ends of the list: a relation
+// there gains a thick space, and a binary operator that stays one between them
+// brings two negative medium spaces. The items are read, not rewritten.
+func binrelClass(items []*box) atomClass {
+	// r is the class of the last atom, the {} before the list to begin with.
+	r, first, n := clsOrd, clsOrd, 0
+	for _, b := range items {
+		if b.space != spaceNone {
+			continue
+		}
+		c := b.cls
+		if c == clsBin && (r == clsBin || r == clsOp || r == clsRel || r == clsOpen || r == clsPunct) {
+			c = clsOrd
+		}
+		if n == 1 && r == clsBin && (c == clsRel || c == clsClose || c == clsPunct) {
+			first = clsOrd
+		}
+		if n == 0 {
+			first = c
+		}
+		r = c
+		n++
+	}
+	score := 0
+	for _, c := range [2]atomClass{first, r} {
+		switch c {
+		case clsRel:
+			score++
+		case clsBin:
+			score -= 2
+		}
+	}
+	switch {
+	case score > 0:
+		return clsRel
+	case score < 0:
+		return clsBin
+	}
+	return clsOrd
 }
 
 // atomGap is the inter-atom space to set before it, where left is the last atom
@@ -1629,12 +1676,18 @@ func (e *engine) finishEnv(info envInfo, rows [][]*box, skips []float64, aligns 
 	// opens every row of a multi-line display by \jot, 3pt at 10pt (amsmath.sty,
 	// \jot is 3pt in plain TeX). Measured against tectonic, both want one row of
 	// 12.00pt — the plain strut — and a pitch of 15.00pt, which is 12 + 3 exactly.
+	// Both are a \vcenter in amsmath (\ams@start@box): an Ord atom, like
+	// smallmatrix below.
 	case kindAligned:
-		return gridLayout(rows, gridOpts{aligns: alignedAligns(ncol), gaps: alignedGaps(ncol, cellPx),
+		grid := gridLayout(rows, gridOpts{aligns: alignedAligns(ncol), gaps: alignedGaps(ncol, cellPx),
 			colGap: p * 0.5, lead: strutLeading{baselineskip: bl(p), jot: jot(p)}}, sty)
+		grid.cls = clsOrd
+		return grid
 	case kindGathered:
-		return gridLayout(rows, gridOpts{colGap: p * 0.6,
+		grid := gridLayout(rows, gridOpts{colGap: p * 0.6,
 			lead: strutLeading{baselineskip: bl(p), jot: jot(p)}}, sty)
+		grid.cls = clsOrd
+		return grid
 	// smallmatrix is the one environment here with NO strut: it sets its own
 	// leading in \ex@ and takes §679 interline glue (amsmath.sty:1045-1047,
 	// \baselineskip6\ex@ \lineskip1.5\ex@ \lineskiplimit\lineskip).

@@ -947,11 +947,19 @@ func (e *engine) parseControl(name string, toks []token, sty style) (*box, atomC
 		if err != nil {
 			return nil, 0, false, nil, err
 		}
-		base, r2, err := e.parseGroupArg(r1, sty)
+		base, bcls, _, r2, err := e.parseAtom(r1, sty)
 		if err != nil {
 			return nil, 0, false, nil, err
 		}
+		// \overset and \underset take the class of their base, as \binrel@
+		// finds it: amsmath's argument is the base without its braces.
+		if r1[0].kind == tLBrace {
+			bcls = base.binrel
+		}
 		cls := clsOrd
+		if bcls == clsBin || bcls == clsRel {
+			cls = bcls
+		}
 		if name == "stackrel" {
 			cls = clsRel
 		}
@@ -1177,6 +1185,12 @@ func (e *engine) parseEnv(toks []token, sty style) (*box, atomClass, bool, []tok
 	csty := sty.inner()
 	if info.kind == kindSmall {
 		csty.px = e.scriptSize(csty.px)
+	}
+	// aligned and gathered open a formula of their own in each cell
+	// (amsmath.sty \start@aligned, $\m@th\displaystyle{##}$), so inside a script
+	// their cells are still set at the text size, spaced.
+	if (info.kind == kindAligned || info.kind == kindGathered) && sty.level > 0 {
+		csty.px, csty.spacious, csty.level = e.sizes.Text, true, 0
 	}
 	var rows [][]*box
 	var row []*box
@@ -2118,8 +2132,10 @@ var symbols = map[string]sym{
 	"clubsuit": {'♣', clsOrd}, "diamondsuit": {'♢', clsOrd}, "heartsuit": {'♡', clsOrd}, "spadesuit": {'♠', clsOrd},
 	"flat": {'♭', clsOrd}, "natural": {'♮', clsOrd}, "sharp": {'♯', clsOrd},
 	"dagger": {'†', clsOrd}, "ddagger": {'‡', clsOrd}, "S": {'§', clsOrd}, "P": {'¶', clsOrd},
-	"cdots": {'⋯', clsOrd}, "ldots": {'…', clsOrd}, "vdots": {'⋮', clsOrd}, "ddots": {'⋱', clsOrd},
-	"dots": {'…', clsOrd}, "sqrt": {'√', clsOrd},
+	// \cdots, \ldots, \ddots and \dots are \mathinner (amsmath.sty \@cdots,
+	// \@ldots; fontmath.ltx); \vdots is a box, an ordinary atom.
+	"cdots": {'⋯', clsInner}, "ldots": {'…', clsInner}, "vdots": {'⋮', clsOrd}, "ddots": {'⋱', clsInner},
+	"dots": {'…', clsInner}, "sqrt": {'√', clsOrd},
 	// delimiters (also used by \left \right)
 	"langle": {'⟨', clsOpen}, "rangle": {'⟩', clsClose}, "lceil": {'⌈', clsOpen}, "rceil": {'⌉', clsClose},
 	"lfloor": {'⌊', clsOpen}, "rfloor": {'⌋', clsClose}, "vert": {'|', clsOrd}, "Vert": {'‖', clsOrd},
@@ -2186,7 +2202,7 @@ var symbols = map[string]sym{
 	"varTheta": {'Θ', clsOrd},
 	// \mathellipsis is not a glyph at all: fontmath.ltx:512 defines it as
 	// \mathinner{\ldotp\ldotp\ldotp}, so it sets exactly as \ldots.
-	"mathellipsis": {'…', clsOrd},
+	"mathellipsis": {'…', clsInner},
 	// dotless letters and angle ordinaries (amssymb) seen in the corpus
 	"imath": {'ı', clsOrd}, "jmath": {'ȷ', clsOrd},
 	"measuredangle": {'∡', clsOrd}, "sphericalangle": {'∢', clsOrd},
